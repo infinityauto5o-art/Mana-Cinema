@@ -94,18 +94,30 @@ class FirestoreRepository(
         }
     }
 
+    private fun isBootstrapAdminEmail(email: String?, emailVerified: Boolean): Boolean {
+        if (!emailVerified || email.isNullOrBlank()) return false
+        return email.trim().lowercase() in BOOTSTRAP_ADMIN_EMAILS
+    }
+
     suspend fun verifyAdminStatus(uid: String, email: String?, emailVerified: Boolean): Boolean {
         // Server-verified /admins/{uid} document lookup (never trusts client-submitted profile fields)
         return try {
             val doc = db.collection("admins").document(uid).get().await()
             if (doc.exists()) return true
-            // Verified bootstrap account matching firestore.rules
-            email == "infinityauto5o@gmail.com" && emailVerified
+            // Verified bootstrap accounts matching firestore.rules
+            isBootstrapAdminEmail(email, emailVerified)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            email == "infinityauto5o@gmail.com" && emailVerified
+            isBootstrapAdminEmail(email, emailVerified)
         }
+    }
+
+    private companion object {
+        val BOOTSTRAP_ADMIN_EMAILS = setOf(
+            "infinityauto5o@gmail.com",
+            "arepallyjashwanth08@gmail.com",
+        )
     }
 
     fun observeUserProfile(uid: String): Flow<UserProfile?> =

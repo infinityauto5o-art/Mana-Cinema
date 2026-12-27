@@ -199,19 +199,27 @@ test("Server-verified admin can manage API sources, visibility policy, and audit
   await assertFails(adminDb.collection("adminAuditLogs").doc("log_1").delete());
 });
 
-test("Verified admin email claim without /admins doc works only when email_verified is true", async () => {
-  const verifiedAdmin = testEnv.authenticatedContext("boot_uid", {
+test("Verified admin email claims without /admins doc work only when email_verified is true", async () => {
+  const verifiedPrimary = testEnv.authenticatedContext("boot_uid", {
     email: "infinityauto5o@gmail.com",
     email_verified: true,
   }).firestore();
-  const spoofedAdmin = testEnv.authenticatedContext("spoof_uid", {
+  const verifiedSecondary = testEnv.authenticatedContext("admin2_uid", {
+    email: "ArepallyJashwanth08@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const spoofedPrimary = testEnv.authenticatedContext("spoof_uid", {
     email: "infinityauto5o@gmail.com",
+    email_verified: false,
+  }).firestore();
+  const spoofedSecondary = testEnv.authenticatedContext("spoof2_uid", {
+    email: "arepallyjashwanth08@gmail.com",
     email_verified: false,
   }).firestore();
   const now = new Date(Date.now() - 2000);
 
   await assertSucceeds(
-    verifiedAdmin.collection("downloadPolicies").doc("global").set({
+    verifiedPrimary.collection("downloadPolicies").doc("global").set({
       enabled: true,
       moviesEnabled: true,
       seriesEnabled: true,
@@ -224,8 +232,22 @@ test("Verified admin email claim without /admins doc works only when email_verif
     })
   );
 
+  await assertSucceeds(
+    verifiedSecondary.collection("downloadPolicies").doc("global").set({
+      enabled: true,
+      moviesEnabled: true,
+      seriesEnabled: true,
+      animeEnabled: true,
+      maxConcurrent: 3,
+      maxFileSizeGb: 5,
+      blockedSourceIds: [],
+      updatedBy: "admin2_uid",
+      updatedAt: now,
+    })
+  );
+
   await assertFails(
-    spoofedAdmin.collection("downloadPolicies").doc("global").set({
+    spoofedPrimary.collection("downloadPolicies").doc("global").set({
       enabled: false,
       moviesEnabled: false,
       seriesEnabled: false,
@@ -234,6 +256,20 @@ test("Verified admin email claim without /admins doc works only when email_verif
       maxFileSizeGb: 1,
       blockedSourceIds: [],
       updatedBy: "spoof_uid",
+      updatedAt: now,
+    })
+  );
+
+  await assertFails(
+    spoofedSecondary.collection("downloadPolicies").doc("global").set({
+      enabled: false,
+      moviesEnabled: false,
+      seriesEnabled: false,
+      animeEnabled: false,
+      maxConcurrent: 1,
+      maxFileSizeGb: 1,
+      blockedSourceIds: [],
+      updatedBy: "spoof2_uid",
       updatedAt: now,
     })
   );
