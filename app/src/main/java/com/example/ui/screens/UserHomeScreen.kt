@@ -49,6 +49,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,7 +59,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.BuildConfig
 import com.example.core.UiState
+import com.example.core.UrlValidator
 import com.example.data.model.AppConfig
 import com.example.data.model.CatalogItem
 import com.example.data.model.ContentType
@@ -103,6 +108,7 @@ fun UserHomeScreen(
     onSeeAllSection: (String, List<CatalogItem>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -241,6 +247,51 @@ fun UserHomeScreen(
                                     color = Color(0xFFFDE68A),
                                     modifier = Modifier.padding(12.dp),
                                 )
+                            }
+                        }
+                    }
+
+                    if (appConfig.forceUpdate && appConfig.latestVersion.isNotBlank() && appConfig.latestVersion != BuildConfig.VERSION_NAME) {
+                        item {
+                            val hasSafeRepo = UrlValidator.isSafeHttpsUrl(appConfig.releaseRepoUrl)
+                            Surface(
+                                color = Color(0xFF28080F),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, ManaPrimary.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .then(
+                                        if (hasSafeRepo) {
+                                            Modifier.clickable {
+                                                runCatching {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(appConfig.releaseRepoUrl)))
+                                                }
+                                            }
+                                        } else Modifier
+                                    ),
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = "Update available: v${appConfig.latestVersion} (installed v${BuildConfig.VERSION_NAME})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color.White,
+                                    )
+                                    if (appConfig.updateMessage.isNotBlank()) {
+                                        Text(
+                                            text = appConfig.updateMessage,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ManaTextSecondary,
+                                        )
+                                    }
+                                    if (hasSafeRepo) {
+                                        Text(
+                                            text = "Tap to open GitHub Releases →",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ManaHighlightCyan,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

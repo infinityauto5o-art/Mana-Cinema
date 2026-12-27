@@ -87,7 +87,7 @@ fun AdminDashboardScreen(
     onToggleAppConfig: (AppConfig) -> Unit,
     onTestApi: (ApiSourceConfig) -> Unit,
 ) {
-    val activeApis = apiSources.count { it.enabled }.let { if (apiSources.isEmpty()) 1 else it }
+    val activeApis = apiSources.count { it.enabled }.let { if (apiSources.isEmpty()) 2 else it }
     val movieCount = catalogItems.count { it.type == ContentType.MOVIE }
     val seriesCount = catalogItems.count { it.type == ContentType.SERIES }
     val animeCount = catalogItems.count { it.type == ContentType.ANIME }

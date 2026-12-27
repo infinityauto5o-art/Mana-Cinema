@@ -53,11 +53,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.BuildConfig
+import com.example.core.UrlValidator
 import com.example.data.model.AppConfig
 import com.example.data.model.CatalogItem
 import com.example.data.model.ContentType
@@ -92,6 +96,7 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var showPrefsDialog by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showVersionDialog by remember { mutableStateOf(false) }
@@ -355,7 +360,19 @@ fun SettingsScreen(
                         Text(appConfig.updateMessage, color = ManaTextSecondary, style = MaterialTheme.typography.bodySmall)
                     }
                     if (appConfig.releaseRepoUrl.isNotBlank()) {
-                        Text("Release repo: ${appConfig.releaseRepoUrl}", color = ManaHighlightCyan, style = MaterialTheme.typography.labelSmall)
+                        val safe = UrlValidator.isSafeHttpsUrl(appConfig.releaseRepoUrl)
+                        Text(
+                            text = if (safe) "Open GitHub Releases: ${appConfig.releaseRepoUrl}" else "Release repo: ${appConfig.releaseRepoUrl}",
+                            color = ManaHighlightCyan,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = if (safe) {
+                                Modifier.clickable {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(appConfig.releaseRepoUrl)))
+                                    }
+                                }
+                            } else Modifier,
+                        )
                     }
                 }
             },

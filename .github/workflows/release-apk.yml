@@ -1,0 +1,190 @@
+name: Android CI & Release APK
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Publish APK/AAB to a GitHub Release'
+        required: false
+        type: boolean
+        default: true
+      release_tag:
+        description: 'Tag name when manually creating a release (e.g. v1.0.0)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Test & Build Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x ./gradlew
+
+      - name: Decode debug keystore for CI builds and tests
+        shell: bash
+        run: |
+          if [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Decoded debug.keystore successfully."
+          else
+            echo "::warning::debug.keystore.base64 not found; generating ephemeral debug keystore."
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Prepare .env from .env.example if missing
+        shell: bash
+        run: |
+          if [ ! -f .env ] && [ -f .env.example ]; then
+            cp .env.example .env
+          fi
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Upload Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mana-cinema-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Detect release signing secrets
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$RUNNER_TEMP/my-upload-key.jks"
+            keytool -list -keystore "$RUNNER_TEMP/my-upload-key.jks" -storepass "$STORE_PASSWORD" -alias upload >/dev/null
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/my-upload-key.jks" >> "$GITHUB_ENV"
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+            echo "Release keystore verified (alias: upload)."
+          else
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release signing secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD) are not configured. Skipping signed release APK/AAB; debug APK artifact was built successfully."
+          fi
+
+      - name: Build signed Release APK & AAB
+        if: steps.signing.outputs.has_signing == 'true'
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
+
+      - name: Verify APK signature & generate SHA-256 checksums
+        id: artifacts
+        shell: bash
+        run: |
+          mkdir -p dist
+          if [ "${{ steps.signing.outputs.has_signing }}" = "true" ]; then
+            APK_SRC=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+            AAB_SRC=$(ls app/build/outputs/bundle/release/*.aab | head -n 1)
+            cp "$APK_SRC" dist/ManaCinema-release.apk
+            cp "$AAB_SRC" dist/ManaCinema-release.aab
+            BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+            if [ -x "$BUILD_TOOLS/apksigner" ]; then
+              "$BUILD_TOOLS/apksigner" verify --verbose dist/ManaCinema-release.apk
+            fi
+            echo "release_apk=dist/ManaCinema-release.apk" >> "$GITHUB_OUTPUT"
+          else
+            APK_SRC=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+            cp "$APK_SRC" dist/ManaCinema-debug.apk
+          fi
+          (cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+      - name: Upload signed Release APK & AAB artifacts
+        if: steps.signing.outputs.has_signing == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mana-cinema-release-bundle
+          path: |
+            dist/ManaCinema-release.apk
+            dist/ManaCinema-release.aab
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Determine release tag
+        id: tag
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release)
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "tag_name=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ inputs.release_tag }}" ]; then
+            echo "tag_name=${{ inputs.release_tag }}" >> "$GITHUB_OUTPUT"
+          else
+            VERSION_NAME=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -n 1 | cut -d'"' -f2)
+            echo "tag_name=v${VERSION_NAME:-1.0.0}-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag_name }}
+          name: Mana Cinema ${{ steps.tag.outputs.tag_name }}
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            dist/*
+          body: |
+            Automated Mana Cinema Android build produced by GitHub Actions.
+            - Verify integrity with `SHA256SUMS.txt`.
+            - Signed release APK/AAB (`ManaCinema-release.apk` / `.aab`) are attached when `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` secrets are configured; otherwise `ManaCinema-debug.apk` is attached for testing.
+
+      - name: Clean up decoded signing key
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/my-upload-key.jks" debug.keystore

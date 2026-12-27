@@ -25,12 +25,28 @@ class CatalogueAggregatorRepository {
     private fun buildAdapter(source: ApiSourceConfig): CatalogueProviderAdapter? {
         if (source.baseUrl.isBlank()) return null
         val type = AdapterType.fromRaw(source.adapterType)
-        return CineDheuAdapter(
-            providerId = source.id.ifBlank { type.name.lowercase() },
-            displayName = source.name.ifBlank { type.label },
-            baseUrl = source.baseUrl,
-            adapterType = type,
-        )
+        val id = source.id.ifBlank { type.name.lowercase() }
+        val lowerUrl = source.baseUrl.lowercase()
+        return when {
+            id == "cinemeta_public" || lowerUrl.contains("cinemeta") -> CinemetaAdapter(
+                providerId = id,
+                displayName = source.name.ifBlank { "Cinemeta Catalogue" },
+                baseUrl = source.baseUrl,
+                adapterType = type,
+            )
+            id == "kitsu_anime" || lowerUrl.contains("kitsu.io") -> KitsuAnimeAdapter(
+                providerId = id,
+                displayName = source.name.ifBlank { "Kitsu Anime" },
+                baseUrl = source.baseUrl,
+                adapterType = type,
+            )
+            else -> CineDheuAdapter(
+                providerId = id,
+                displayName = source.name.ifBlank { type.label },
+                baseUrl = source.baseUrl,
+                adapterType = type,
+            )
+        }
     }
 
     fun effectiveSources(configuredSources: List<ApiSourceConfig>): List<ApiSourceConfig> {
@@ -38,18 +54,27 @@ class CatalogueAggregatorRepository {
         return if (sorted.isNotEmpty()) {
             sorted
         } else {
-            // Default bootstrap source matches the user-supplied CineDheu endpoint.
-            // Admins can disable, edit, reorder, or add MovieBox/custom sources inside Firestore.
+            // Live public metadata sources (no API key required) ensure the catalogue works immediately.
+            // Admins can override, disable, reorder, or register CineDheu/MovieBox sources in Firestore.
             listOf(
                 ApiSourceConfig(
-                    id = "cinedheu_primary",
-                    name = "CineDheu API",
-                    adapterType = AdapterType.CINEDHEU.name,
-                    baseUrl = DEFAULT_CINEDHEU_URL,
+                    id = "cinemeta_public",
+                    name = "Cinemeta Catalogue",
+                    adapterType = AdapterType.CUSTOM_REST.name,
+                    baseUrl = CinemetaAdapter.DEFAULT_CATALOG_BASE,
                     enabled = true,
                     priority = 1L,
-                    categories = listOf("MOVIES", "SERIES", "ANIME"),
-                )
+                    categories = listOf("MOVIES", "SERIES"),
+                ),
+                ApiSourceConfig(
+                    id = "kitsu_anime",
+                    name = "Kitsu Anime",
+                    adapterType = AdapterType.CUSTOM_REST.name,
+                    baseUrl = KitsuAnimeAdapter.DEFAULT_BASE_URL,
+                    enabled = true,
+                    priority = 2L,
+                    categories = listOf("ANIME"),
+                ),
             )
         }
     }
@@ -185,8 +210,9 @@ class CatalogueAggregatorRepository {
         overrides: Map<String, VisibilityOverride>,
     ): Result<List<CatalogItem>> {
         val enabledSources = effectiveSources(configuredSources).filter { it.enabled && it.baseUrl.isNotBlank() }
-        val source = enabledSources.firstOrNull { AdapterType.fromRaw(it.adapterType) == AdapterType.CINEDHEU }
-            ?: enabledSources.firstOrNull()
+        val source = enabledSources.firstOrNull {
+            AdapterType.fromRaw(it.adapterType) == AdapterType.CINEDHEU || it.id == "cinemeta_public"
+        } ?: enabledSources.firstOrNull()
             ?: return Result.failure(IllegalStateException("No enabled API sources."))
         val adapter = buildAdapter(source) ?: return Result.failure(IllegalStateException("Invalid API source URL."))
         return adapter.fetchOttCatalog(slug).map { list ->

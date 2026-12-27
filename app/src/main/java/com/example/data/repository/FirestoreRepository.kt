@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import java.util.UUID
 
 private const val GLOBAL_DOC = "global"
 
@@ -473,7 +474,7 @@ class FirestoreRepository(
             ok -> "DEGRADED"
             else -> "OFFLINE"
         }
-        val checkId = UrlValidator.sanitizeDocumentId("${sourceId}_${System.currentTimeMillis()}", "hc")
+        val checkId = UrlValidator.sanitizeDocumentId("${sourceId}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}", "hc")
         val path = "apiHealthChecks/$checkId"
         return try {
             val actorUid = requireUserId()
@@ -673,7 +674,7 @@ class FirestoreRepository(
     }
 
     suspend fun publishNotification(title: String, message: String, audience: String, scheduledFor: String): Result<Unit> {
-        val notifId = UrlValidator.sanitizeDocumentId("notif_${System.currentTimeMillis()}", "nt")
+        val notifId = UrlValidator.sanitizeDocumentId("notif_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}", "nt")
         val path = "notifications/$notifId"
         return try {
             val actorUid = requireUserId()
@@ -701,7 +702,7 @@ class FirestoreRepository(
 
     suspend fun writeAuditLog(action: String, target: String, outcome: String, details: String) {
         val user = auth.currentUser ?: return
-        val logId = UrlValidator.sanitizeDocumentId("log_${System.currentTimeMillis()}", "lg")
+        val logId = UrlValidator.sanitizeDocumentId("log_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}", "lg")
         try {
             db.collection("adminAuditLogs").document(logId).set(
                 mapOf(

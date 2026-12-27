@@ -57,7 +57,11 @@ class CineDheuAdapter(
                     if (!response.isSuccessful) {
                         val safeLog = UrlValidator.sanitizeForLog(fullUrl)
                         Log.w(TAG, "HTTP ${response.code} from $safeLog")
-                        lastError = IllegalStateException("Provider returned HTTP ${response.code}")
+                        lastError = if (response.code == 404) {
+                            IllegalStateException("Provider returned HTTP 404 (endpoint offline or moved). Update the active URL in Admin Console → APIs.")
+                        } else {
+                            IllegalStateException("Provider returned HTTP ${response.code}")
+                        }
                         if (response.code in listOf(429, 502, 503, 504) && attempt == 0) {
                             delay(450L)
                             return@use

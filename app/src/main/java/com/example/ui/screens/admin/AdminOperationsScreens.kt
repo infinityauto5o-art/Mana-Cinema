@@ -111,11 +111,17 @@ fun AdminUsersScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val nextStatus = if (u.status == "ACTIVE") "SUSPENDED" else "ACTIVE"
-                        OutlinedButton(onClick = { onUpdateUserStatus(u.userId, nextStatus, u.membership) }) {
+                        OutlinedButton(
+                            enabled = u.userId.isNotBlank(),
+                            onClick = { onUpdateUserStatus(u.userId, nextStatus, u.membership) },
+                        ) {
                             Text(if (u.status == "ACTIVE") "Suspend" else "Reactivate", color = if (u.status == "ACTIVE") ManaPrimary else ManaSuccess)
                         }
                         val nextTier = if (u.membership == "FREE") "PREMIUM" else "FREE"
-                        OutlinedButton(onClick = { onUpdateUserStatus(u.userId, u.status, nextTier) }) {
+                        OutlinedButton(
+                            enabled = u.userId.isNotBlank(),
+                            onClick = { onUpdateUserStatus(u.userId, u.status, nextTier) },
+                        ) {
                             Text("Set $nextTier", color = ManaTextPrimary)
                         }
                     }

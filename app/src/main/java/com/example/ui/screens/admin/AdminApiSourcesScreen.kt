@@ -70,6 +70,7 @@ fun AdminApiSourcesScreen(
     var newUrl by remember { mutableStateOf("") }
     var newAdapter by remember { mutableStateOf(AdapterType.CINEDHEU) }
     var newPriority by remember { mutableStateOf("2") }
+    var nameError by remember { mutableStateOf<String?>(null) }
     var urlError by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
@@ -193,9 +194,11 @@ fun AdminApiSourcesScreen(
                     Text("Add New API Source", style = MaterialTheme.typography.titleMedium, color = ManaTextPrimary)
                     OutlinedTextField(
                         value = newName,
-                        onValueChange = { newName = it },
+                        onValueChange = { newName = it; nameError = null },
                         label = { Text("Source Name") },
                         placeholder = { Text("e.g., MovieBox Proxy") },
+                        isError = nameError != null,
+                        supportingText = nameError?.let { { Text(it) } },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -227,8 +230,8 @@ fun AdminApiSourcesScreen(
                     }
                     Button(
                         onClick = {
-                            if (newName.isBlank()) {
-                                urlError = "Source name is required."
+                            if (newName.trim().length < 2) {
+                                nameError = "Enter a source name (min 2 characters)."
                                 return@Button
                             }
                             if (!UrlValidator.isSafeHttpsUrl(newUrl)) {
@@ -248,6 +251,7 @@ fun AdminApiSourcesScreen(
                             )
                             newName = ""
                             newUrl = ""
+                            nameError = null
                             urlError = null
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = ManaPrimary),

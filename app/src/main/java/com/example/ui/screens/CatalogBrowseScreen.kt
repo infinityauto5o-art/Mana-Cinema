@@ -57,7 +57,7 @@ fun CatalogBrowseScreen(
 ) {
     if (showBack) BackHandler(onBack = onBack)
 
-    var selectedGenre by remember { mutableStateOf("All") }
+    var selectedGenre by remember(title) { mutableStateOf("All") }
 
     Column(
         modifier = modifier

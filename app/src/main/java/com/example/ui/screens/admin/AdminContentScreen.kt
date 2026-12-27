@@ -276,6 +276,11 @@ fun AdminContentScreen(
                                         title = r.title,
                                         type = r.type.name,
                                         status = "PUBLISHED",
+                                        customPosterUrl = r.posterUrl,
+                                        customQuality = r.quality,
+                                        customLanguage = r.language,
+                                        customSynopsis = r.synopsis,
+                                        downloadable = r.downloadable,
                                     )
                                 )
                             }
@@ -293,6 +298,11 @@ fun AdminContentScreen(
                                         title = r.title,
                                         type = r.type.name,
                                         status = "HIDDEN",
+                                        customPosterUrl = r.posterUrl,
+                                        customQuality = r.quality,
+                                        customLanguage = r.language,
+                                        customSynopsis = r.synopsis,
+                                        downloadable = r.downloadable,
                                     )
                                 )
                             }
@@ -409,14 +419,15 @@ fun AdminContentScreen(
     }
 
     editingRow?.let { row ->
-        var title by remember { mutableStateOf(row.title) }
-        var poster by remember { mutableStateOf(row.posterUrl) }
-        var quality by remember { mutableStateOf(row.quality) }
-        var lang by remember { mutableStateOf(row.language) }
-        var synopsis by remember { mutableStateOf(row.synopsis) }
-        var status by remember { mutableStateOf(row.status) }
-        var type by remember { mutableStateOf(row.type) }
-        var downloadable by remember { mutableStateOf(row.downloadable) }
+        var title by remember(row.canonicalKey) { mutableStateOf(row.title) }
+        var poster by remember(row.canonicalKey) { mutableStateOf(row.posterUrl) }
+        var quality by remember(row.canonicalKey) { mutableStateOf(row.quality) }
+        var lang by remember(row.canonicalKey) { mutableStateOf(row.language) }
+        var synopsis by remember(row.canonicalKey) { mutableStateOf(row.synopsis) }
+        var status by remember(row.canonicalKey) { mutableStateOf(row.status) }
+        var type by remember(row.canonicalKey) { mutableStateOf(row.type) }
+        var downloadable by remember(row.canonicalKey) { mutableStateOf(row.downloadable) }
+        var validationError by remember(row.canonicalKey) { mutableStateOf<String?>(null) }
 
         AlertDialog(
             onDismissRequest = { editingRow = null },
@@ -424,13 +435,28 @@ fun AdminContentScreen(
             title = { Text("Add / Edit Content Metadata", color = ManaTextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title *") }, singleLine = true)
-                    OutlinedTextField(value = poster, onValueChange = { poster = it }, label = { Text("Poster HTTPS URL") }, singleLine = true)
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it; validationError = null },
+                        label = { Text("Title *") },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = poster,
+                        onValueChange = { poster = it; validationError = null },
+                        label = { Text("Poster HTTPS URL") },
+                        singleLine = true,
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = quality, onValueChange = { quality = it }, label = { Text("Quality") }, modifier = Modifier.weight(1f), singleLine = true)
                         OutlinedTextField(value = lang, onValueChange = { lang = it }, label = { Text("Language") }, modifier = Modifier.weight(1f), singleLine = true)
                     }
                     OutlinedTextField(value = synopsis, onValueChange = { synopsis = it }, label = { Text("Synopsis") }, maxLines = 3)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(ContentType.entries) { ct ->
+                            FilterChip(selected = type == ct, onClick = { type = ct }, label = { Text(ct.label) })
+                        }
+                    }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(listOf("PUBLISHED", "DRAFT", "HIDDEN")) { st ->
                             FilterChip(selected = status == st, onClick = { status = st }, label = { Text(st) })
@@ -444,29 +470,38 @@ fun AdminContentScreen(
                         Text("Allow Download (if licensed)", style = MaterialTheme.typography.bodySmall, color = ManaTextPrimary)
                         Switch(checked = downloadable, onCheckedChange = { downloadable = it })
                     }
+                    validationError?.let { err ->
+                        Text(err, style = MaterialTheme.typography.labelSmall, color = Color(0xFFFFB4AB))
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        if (title.isNotBlank()) {
-                            onSaveOverride(
-                                VisibilityOverride(
-                                    canonicalKey = row.canonicalKey,
-                                    providerId = row.providerId,
-                                    contentUrl = row.contentUrl,
-                                    title = title.trim(),
-                                    type = type.name,
-                                    status = status,
-                                    customPosterUrl = poster.trim(),
-                                    customQuality = quality.trim(),
-                                    customLanguage = lang.trim(),
-                                    customSynopsis = synopsis.trim(),
-                                    downloadable = downloadable,
-                                )
-                            )
-                            editingRow = null
+                        if (title.isBlank()) {
+                            validationError = "Title is required."
+                            return@Button
                         }
+                        if (poster.isNotBlank() && !UrlValidator.isSafeHttpsUrl(poster)) {
+                            validationError = "Poster URL must be a valid public HTTPS URL."
+                            return@Button
+                        }
+                        onSaveOverride(
+                            VisibilityOverride(
+                                canonicalKey = row.canonicalKey,
+                                providerId = row.providerId,
+                                contentUrl = row.contentUrl,
+                                title = title.trim(),
+                                type = type.name,
+                                status = status,
+                                customPosterUrl = poster.trim(),
+                                customQuality = quality.trim(),
+                                customLanguage = lang.trim(),
+                                customSynopsis = synopsis.trim(),
+                                downloadable = downloadable,
+                            )
+                        )
+                        editingRow = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = ManaPrimary),
                 ) { Text("Save", color = Color.White, fontWeight = FontWeight.Bold) }

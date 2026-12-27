@@ -114,12 +114,18 @@ fun AdminShellScreen(
     testingSourceIds: Set<String>,
     onExitToUserApp: () -> Unit,
 ) {
-    BackHandler(onBack = onExitToUserApp)
-
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var activeDest by remember { mutableStateOf(AdminDestination.DASHBOARD) }
     val feedItems = (homeFeedState as? UiState.Success)?.data?.allItems.orEmpty()
+
+    BackHandler(onBack = {
+        if (drawerState.isOpen) {
+            scope.launch { drawerState.close() }
+        } else {
+            onExitToUserApp()
+        }
+    })
 
     ModalNavigationDrawer(
         drawerState = drawerState,
